@@ -1,0 +1,56 @@
+# Sistema de Gestión Empresarial - Jardinería Verde
+# Odoo 19 sobre PostgreSQL 18, desplegable con Docker Compose
+# Uso: docker compose up -d        (subir)
+#      docker compose down        (parar y quitar contenedores; datos persisten en volúmenes)
+#      docker compose restart     (reiniciar contenedores)
+#      docker compose logs -f web (ver logs de Odoo)
+#      curl http://localhost:8069/health  (comprobar que Odoo responde)
+
+services:
+  # --- Servicio Web: Odoo 19 ---------------------------------------------
+  web:
+    image: odoo:19
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["odoo", "-d", "${POSTGRES_DB}"]
+    ports:
+      - "${ODOO_PORT}:8069"   # API/Interfaz principal de Odoo
+      - "8072:8072"           # Longpolling / chat
+    volumes:
+      - odoo-web-data:/var/lib/odoo            # filestore, sesiones, índices de búsqueda
+      - ./config/odoo.conf:/etc/odoo/odoo.conf
+      - ./addons:/mnt/extra-addons             # módulos extra (de desarrollo local)
+    environment:
+      - HOST=db
+      - PORT=5432
+      - USER=${POSTGRES_USER}
+      - PASSWORD=${POSTGRES_PASSWORD}
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8069/web/health"]
+      interval: 20s
+      timeout: 5s
+      start_period: 90s
+      retries: 30
+
+  # --- Servicio Base de Datos: PostgreSQL 18 ------------------------------
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    volumes:
+      # PGDATA de postgres:18 (creado con el contenedor)
+      - odoo-db-data:/var/lib/postgresql/18/docker
+
+volumes:
+  odoo-web-data:    # filestore de Odoo
+  odoo-db-data:    # datos de la base de datos PostgreSQL
